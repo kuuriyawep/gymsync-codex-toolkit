@@ -60,11 +60,35 @@ class SqlMigrationValidationTests(unittest.TestCase):
         self.write_manifest(hashlib.sha256(malformed).hexdigest())
         self.assertTrue(any("unterminated quoted" in issue for issue in validate(self.root)))
 
-    def test_destructive_statement_fails(self):
+    def test_non_create_statement_fails(self):
         destructive = b"DROP TABLE sample;\n"
         (self.root / "0001_sample.sql").write_bytes(destructive)
         self.write_manifest(hashlib.sha256(destructive).hexdigest())
-        self.assertTrue(any("destructive SQL" in issue for issue in validate(self.root)))
+        self.assertTrue(any("not an allowed CREATE TABLE/INDEX" in issue for issue in validate(self.root)))
+
+    def test_destructive_words_in_comments_do_not_fail(self):
+        safe = b"-- do not DROP TABLE or DELETE FROM here\nCREATE TABLE sample (id integer);\n"
+        (self.root / "0001_sample.sql").write_bytes(safe)
+        self.write_manifest(hashlib.sha256(safe).hexdigest())
+        self.assertEqual(validate(self.root), [])
+
+    def test_unterminated_block_comment_fails(self):
+        malformed = b"CREATE TABLE sample (id integer); /* comment\n"
+        (self.root / "0001_sample.sql").write_bytes(malformed)
+        self.write_manifest(hashlib.sha256(malformed).hexdigest())
+        self.assertTrue(any("unterminated block comment" in issue for issue in validate(self.root)))
+
+    def test_missing_final_semicolon_fails(self):
+        malformed = b"CREATE TABLE sample (id integer)"
+        (self.root / "0001_sample.sql").write_bytes(malformed)
+        self.write_manifest(hashlib.sha256(malformed).hexdigest())
+        self.assertTrue(any("missing a semicolon" in issue for issue in validate(self.root)))
+
+    def test_unmatched_closing_parenthesis_fails(self):
+        malformed = b"CREATE TABLE sample (id integer));\n"
+        (self.root / "0001_sample.sql").write_bytes(malformed)
+        self.write_manifest(hashlib.sha256(malformed).hexdigest())
+        self.assertTrue(any("closing parenthesis has no matching" in issue for issue in validate(self.root)))
 
 
 if __name__ == "__main__":
