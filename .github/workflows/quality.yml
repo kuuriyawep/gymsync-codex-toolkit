@@ -17,6 +17,22 @@ jobs:
   validate:
     name: Python 3.11 quality gates
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: toolkit_test
+          POSTGRES_USER: toolkit
+          POSTGRES_PASSWORD: toolkit_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U toolkit -d toolkit_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://toolkit:toolkit_test_password@localhost:5432/toolkit_test
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -49,6 +65,23 @@ jobs:
 
       - name: Validate SQL migrations (static; no database connection)
         run: python tools/validate_sql_migrations.py
+
+      - name: Apply SQL migration to disposable PostgreSQL 16
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0001_workflow_runtime.sql
+
+      - name: Verify PostgreSQL migration objects
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atc "
+            SELECT COUNT(*) = 8
+            FROM information_schema.tables
+            WHERE table_schema = 'public'
+              AND table_type = 'BASE TABLE'
+              AND table_name IN (
+                'schema_migrations', 'workflows', 'workflow_events',
+                'workflow_tasks', 'task_leases', 'task_attempts',
+                'dead_letter_tasks', 'outbox_events'
+              );
+          " | grep -qx t
 
       - name: Validate toolkit
         run: python tools/validate_toolkit.py
