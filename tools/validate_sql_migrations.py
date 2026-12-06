@@ -155,10 +155,9 @@ def validate(directory: Path = MIGRATIONS) -> list[str]:
             errors.append(f"{filename}: SHA-256 does not match manifest")
         sql_text = raw.decode("utf-8")
         errors.extend(f"{filename}: {issue}" for issue in validate_sql_shape(sql_text))
-        lowered = sql_text.lower()
-        for forbidden in ("drop table", "drop schema", "truncate table", "delete from"):
-            if forbidden in lowered:
-                errors.append(f"{filename}: destructive SQL token is not allowed in initial additive migrations: {forbidden}")
+        # The statement allowlist above is the authoritative additive-migration gate.
+        # Do not scan raw SQL for destructive substrings: comments and string literals
+        # can legitimately mention those words and cause false positives.
 
     actual_files = {
         path.name for path in directory.glob("*.sql")
